@@ -62,11 +62,12 @@ function draw(){
   options('cat',cats(),t('所有品类|Alle categorieën|All categories'));
   options('kind',kinds(),t('所有比价|Alle vergelijkingen|All comparisons'));
   $('kind').hidden=!compare;
-  $('q').placeholder=t('搜索商品或荷兰语名称|Zoek een product|Search products');
+  $('q').placeholder=t('搜索商品|Zoek een product|Search products');
   $('q').setAttribute('aria-label',$('q').placeholder);
   $('reset').textContent=t('重置|Herstel|Reset');
   $('netLabel').textContent=t('纳入 Nettorama 比价|Nettorama meetellen|Rank Nettorama');
-  $('guide').textContent=(compare?t('按优惠所需购买量折算单价。可选择购物日，或按需购买量比较整包总价和实际份量。Nettorama 默认仅供参考。|Prijs per eenheid bij de vereiste afname. Kies een dag of bereken het totaal voor hele verpakkingen. Nettorama telt standaard niet mee.|Unit prices assume the required purchase. Pick a day or compare whole-pack totals for a target quantity. Nettorama is excluded from rankings by default.'):t('点击商品查看超市页面。乳品只收录冷藏纯牛奶和原味酸奶。|Klik voor de winkelpagina. Zuivel omvat alleen verse melk en gekoelde naturel yoghurt.|Tap a product for its store page. Dairy includes only chilled plain milk and yoghurt.'));
+  $('guide').hidden=compare;
+  $('guide').textContent=t('点击商品查看超市页面。乳品只收录冷藏纯牛奶和原味酸奶。|Klik voor de winkelpagina. Zuivel omvat alleen verse melk en gekoelde naturel yoghurt.|Tap a product for its store page. Dairy includes only chilled plain milk and yoghurt.');
   $('credit').textContent=t('来源包括超市官网及|Bronnen zijn onder andere de winkels en|Sources include supermarket websites and');
   $('disclaimer').textContent=t('仅比较已核实的促销。图片供识别，库存、分店及会员条件以门店为准。|Alleen bekende acties zijn vergeleken. Afbeeldingen zijn indicatief. Voorraad en voorwaarden kunnen per filiaal verschillen.|Only verified offers are compared. Images are indicative. Stock and conditions may differ by store.');
   const url=new URL(location.href);
@@ -99,7 +100,7 @@ function group(g,index,rows) {
 }
 function calculator({index,g,canRank,eligible}){
   if (!canRank || !eligible.every(i=>i.q>0)) return '';
-  const choices=g.unit==='kg'?[.25,.5,.75,1,1.5,2,2.5,3,4,5]:[1,2,3,4,5,6,8,10,12,16,20];
+  const choices=['kg','L'].includes(g.unit)?[.25,.5,.75,1,1.5,2,2.5,3,4,5]:[1,2,3,4,5,6,8,10,12,16,20];
   const target=quantities.get(index);
   const costs=eligible.map(i=>({shop:i.r.shop,cost:Math.ceil(target/i.q-1e-8)*i.total,amount:Math.ceil(target/i.q-1e-8)*i.q})).sort((a,b)=>a.cost-b.cost);
   return '<label class="calc">'+t('至少买|Minstens|At least')+
@@ -107,22 +108,98 @@ function calculator({index,g,canRank,eligible}){
     choices.map(n=>'<option value="'+n+'" '+(n===target?'selected':'')+'>'+fmt(n)+' '+unit(g.unit)+'</option>').join('')+
     '</select><b>'+(target?costs.map(c=>shops()[c.shop]+' '+euros(c.cost)+' ('+fmt(+c.amount.toFixed(3))+' '+unit(g.unit)+')').join(' · '):'')+'</b></label>';
 }
-function card(model){
-  const {g,index,items,canRank,best,winners}=model;
-  const leader=canRank?[...new Set(winners.map(i=>shops()[i.r.shop]))].join(' / ')+' · '+euros(best)+'/'+unit(g.unit):g.kind===2?kinds()[2]:t('仅供参考|Ter informatie|Reference only');
-  return '<article id="g'+index+'" class="deal '+['','similar','mixed'][g.kind]+'"><div class="cap"><h3>'+esc(local(g.name))+'</h3><span>'+leader+'</span></div>'+
+let byStore=true, modelsById=new Map();
+const dialog=$('prices');
+const icon = (path,size=16) => '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+const arrow=icon('M9 5l7 7-7 7',14);
+const medal=icon('M4 6l4 4 4-6 4 6 4-4-2 11H6L4 6zm3 14h10',18);
+const closeIcon=icon('M6 6l12 12M6 18L18 6',22);
+const storeName=s=>s===4?t('东方行|Amazing Oriental|Amazing Oriental'):shops()[s];
+const tied = m=>countShops(m.winners)>1;
+const tieLabel=()=>t('并列|Gelijk|Tie');
+const bestPrice=m=>euros(m.best)+'<span class="per">/'+unit(m.g.unit)+'</span>';
+function pick(m,offer){
+  const r=offer.r;
+  const conditions=[];
+  if(tied(m))conditions.push('<em>'+tieLabel()+'</em>');
+  const [start,end]=span();
+  if($('date').value===''&&(r.start>start||r.end<end)){
+    conditions.push(range(r.start>start?r.start:start,r.end<end?r.end:end));
+  }
+  if(r.passId)conditions.push(['','Extra’s','Lidl Plus','Bonus'][r.passId]);
+  const pack=fmt(offer.pack);
+  if((offer.q>0 && offer.q!==1) || pack.includes('×')) conditions.push(pack);
+  if(!offer.q)conditions.push(t('称重|Per gewicht|By weight'));
+  return '<button class="pick" data-pick="'+m.index+'" aria-haspopup="dialog">'+
+    '<img class="photo" src="img/'+encodeURIComponent(r.img)+'" alt="">'+
+    '<span class="product"><b>'+esc(local(m.g.name))+'</b>'+
+    (conditions.length?'<small>'+conditions.join(' · ')+'</small>':'')+'</span>'+
+    '<span class="rate">'+bestPrice(m)+'</span>'+arrow+'</button>';
+}
+function overview(ranked){
+  const stores=shops().map((_,s)=>{
+    const entries=ranked.filter(m=>m.winners.some(i=>i.r.shop===s));
+    return {s,entries};
+  }).filter(x=>x.entries.length).sort((a,b)=>(a.s===5)-(b.s===5)||b.entries.length-a.entries.length);
+  const title=t('去哪买最划算|Beste prijzen|Best buys');
+  const subtitle=t('各店单价最低的同类商品。点商品查看其他超市的价格。|Laagste prijs per eenheid. Tik voor alle prijzen.|Lowest unit prices for comparable items. Tap to see all prices.');
+  const buttons=['按超市|Per winkel|By store','看明细|Details|Details'].map((v,n)=>
+    '<button data-layout="'+n+'" aria-pressed="'+(byStore===(n===0))+'">'+t(v)+'</button>').join('');
+  const head='<div class="summary-head"><h2>'+title+'<small>'+ranked.length+t(' 种| st.| items')+'</small></h2><div class="switch">'+buttons+'</div></div>';
+  if(!byStore)return head+'<div class="grid">'+ranked.map(m=>card(m)).join('')+'</div>';
+  const content=stores.map(({s,entries})=>{
+    return '<section class="shop-box shop-'+s+'"><h3><span class="dot"></span>'+esc(storeName(s))+
+      '<small>'+entries.length+t(' 种| st.| items')+'</small></h3>'+
+      entries.map(m=>pick(m,m.winners.find(i=>i.r.shop===s))).join('')+'</section>';
+  }).join('');
+  return head+'<p class="hint">'+subtitle+'</p><div class="stores">'+content+'</div>';
+}
+function showPrices(m){
+  if(!m)return;
+  dialog.innerHTML=card(m,true);
+  for(const image of dialog.querySelectorAll('img'))image.loading='eager';
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+dialog.addEventListener('click',e=>{
+  if(e.target.closest('[data-dismiss]')||e.target===dialog)dialog.close();
+});
+dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});
+function filterCaption(){
+  const n=['shop','cat',...(compare?['kind']:[])].filter(id=>$(id).value!=='').length+
+    ['p1','p2','p3'].filter(id=>!$(id).checked).length+Number($('net').checked);
+  $('filterToggle').innerHTML=icon('M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m9 4v6')+t('筛选|Filters|Filters')+(n?' ('+n+')':'');
+}
+
+function card(model,modal=false){
+  const {g,index,items,canRank,best,winners,eligible}=model;
+  const bestStores=new Set(winners.map(i=>i.r.shop));
+  const next=eligible.filter(i=>!bestStores.has(i.r.shop)).sort((a,b)=>a.rate-b.rate)[0];
+  const comparison=canRank&&g.kind===0;
+  let leader=g.kind===2?kinds()[2]:t('仅供参考|Ter informatie|Reference only');
+  if(comparison)leader=[...bestStores].map(storeName).join(' / ')+' · '+bestPrice(model);
+  const close=modal?'<button data-dismiss aria-label="'+t('关闭|Sluiten|Close')+'" autofocus>'+closeIcon+'</button>':'';
+  let saving='';
+  if(comparison && next && !tied(model) && next.rate-best>=.005){
+    const other=esc(storeName(next.r.shop));
+    const gap=euros(next.rate-best)+'/'+unit(g.unit);
+    saving='<div class="saving">'+local(['比 '+other+' 省 '+gap,gap+' goedkoper dan '+other,'Save '+gap+' vs '+other])+'</div>';
+  }
+  const head='<div class="cap"><h3 '+(modal?'id="priceTitle"':'')+'>'+esc(local(g.name))+'</h3>'+
+    (modal?close:'<span>'+leader+'</span>')+'</div>';
+  return '<article '+(modal?'':'id="g'+index+'" ')+'class="deal '+['','similar','mixed'][g.kind]+'">'+head+
     items.map(i=>{
       const {r,rate}=i;
-      const win=winners.includes(i);
+      const win=comparison&&winners.includes(i);
       const comparable=rate!==null&&canRank&&rankable(r);
-      const badge=!rankable(r)?t('补充参考|Extra|Reference'):win?(winners.length>1?t('并列最低|Gedeeld laagste|Joint lowest'):t('最低单价|Laagste prijs|Best unit price')):comparable?'+'+euros(rate-best)+'/'+unit(g.unit):'';
-      return link(r,'offer'+(win?' win':'')+(!rankable(r)?' net':''))+'<div><strong>'+shops()[r.shop]+' ↗</strong><br>'+esc(local(i.name))+
-        small(fmt(i.pack)+' · '+(i.q===0||!Number.isFinite(i.total)?price(r.price):euros(i.total)))+small(valid(r))+
-        small(esc(local(r.terms)))+'</div><div class="money"><strong>'+(rate===null?price(r.price):euros(rate)+'/'+unit(g.unit))+'</strong>'+small(badge)+'</div></a>';
+      const badge=!rankable(r)?t('补充参考|Extra|Reference'):win?(tied(model)?t('并列最低|Gedeeld laagste|Joint lowest'):t('最低单价|Laagste prijs|Best unit price')):comparable&&rate>best?'+'+euros(rate-best)+'/'+unit(g.unit):'';
+      return link(r,'offer'+(win?' win':'')+(!rankable(r)?' net':''))+'<div><strong class="retailer">'+esc(storeName(r.shop))+' ↗</strong><br>'+esc(local(i.name))+
+        small(fmt(i.pack)+' · '+(i.q===0||!Number.isFinite(i.total)||r.price.startsWith('约')?price(r.price):euros(i.total)))+small(valid(r))+
+        small(esc(local(r.terms)))+'</div><div class="money"><strong>'+(rate===null?price(r.price):euros(rate)+'/'+unit(g.unit))+'</strong>'+(win?'<span class="best-tag">'+medal+badge+'</span>'+saving:small(badge))+'</div></a>';
     }).join('')+'<div class="tail">'+esc(local(g.note))+calculator(model)+'</div></article>';
 }
 function item(id,r,models){
-  const jumps=models.filter(m=>m.items.some(i=>i.id===id)).map(m=>'<button data-jump="'+m.index+'">'+t('比价|Vergelijk|Compare')+' · '+esc(local(m.g.name))+'</button>').join(' ');
+  const jumps=models.filter(m=>m.items.some(i=>i.id===id)).map(m=>'<button data-jump="'+m.index+'" aria-haspopup="dialog">'+t('比价|Vergelijk|Compare')+' · '+esc(local(m.g.name))+'</button>').join(' ');
   return '<div class="item">'+link(r,'desc')+'<div><strong>'+esc(local(r.name))+' ↗</strong>'+
     (lang===1?'':small(esc(r.name[1])))+small(cats()[r.cat])+'</div></a><div><strong class="price">'+price(r.price)+'</strong>'+small(fmt(r.pack))+'</div><div>'+
     (r.unit==='—'?'':'€'+fmt(r.unit))+(r.old==='—'?'':small(t('原价 |Van |Was ')+fmt(r.old)))+'</div><div>'+valid(r)+small(esc(local(r.terms)))+jumps+'</div></div>';
@@ -134,13 +211,17 @@ function render(){
   const rows=new Map(Object.entries(data.rows).filter(([,r])=>r.start<=(day||end)&&r.end>=(day||start)&&(!r.passId||$('p'+r.passId).checked)));
   const matches=r=>(cat===''||r.cat===+cat)&&(shop===''||r.shop===+shop);
   const models=data.groups.map((g,i)=>group(g,i,rows)).filter(m=>countShops(m.items)>1);
+  modelsById=new Map(models.map(m=>[m.index,m]));
+  filterCaption();
   let html='',count=0;
   if(compare){
     const visible=models.filter(m=>(kind===''||m.g.kind===+kind)&&m.items.some(i=>matches(i.r))&&norm([m.g.name,...m.items.map(i=>[i.name,i.r.name])]).includes(q));
     count=visible.length;
+    const ranked=visible.filter(m=>m.canRank && m.g.kind===0);
+    if(ranked.length)html=overview(ranked);
     for(const k of [0,1,2,3]){
-      const section=visible.filter(m=>(m.extra?3:m.g.kind)===k);
-      if(section.length)html+='<h2>'+(k===3?t('补充比价 · Nettorama|Extra met Nettorama|Extra with Nettorama'):kinds()[k])+'<small>'+section.length+'</small></h2><div class="grid">'+section.map(card).join('')+'</div>';
+      const section=visible.filter(m=>!ranked.includes(m)&&(m.extra?3:m.g.kind)===k);
+      if(section.length)html+='<h2>'+(k===3?t('补充比价 · Nettorama|Extra met Nettorama|Extra with Nettorama'):kinds()[k])+'<small>'+section.length+'</small></h2><div class="grid">'+section.map(m=>card(m)).join('')+'</div>';
     }
   } else {
     shops().forEach((name,s)=>{
@@ -162,28 +243,43 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');
   if(!data||!b)return;
   const d=b.dataset;
+  if(b.id==='filterToggle'){
+    b.setAttribute('aria-expanded',b.getAttribute('aria-expanded')!=='true');
+    return;
+  }
+  if('pick' in d || 'jump' in d){
+    showPrices(modelsById.get(Number(d.pick??d.jump)));
+    return;
+  }
+  if('layout' in d){
+    byStore=d.layout==='0';
+    render();
+    document.querySelector('[data-layout="'+d.layout+'"]').focus({preventScroll:true});
+    return;
+  }
+  if('dismiss' in d)return;
   if('lang' in d){
     lang=+d.lang;
     try{localStorage.setItem('language',codes[lang]);}catch{}
   }else if('week' in d){
     if(week===+d.week)return;
-    week=+d.week; $('date').value=''; compare=false;
-  }else if('jump' in d){
-    compare=true;$('kind').value='';$('q').value='';
+    week=+d.week; $('date').value='';
   }else if(b.id==='all'||b.id==='compare')compare=b.id==='compare';
   else if(b.id==='reset'||'clear' in d){reset();if('clear' in d)compare=false;}
   else return;
   draw();
-  if('jump' in d)$('g'+d.jump)?.scrollIntoView({block:'start'});
+
 });
 document.addEventListener('change',e=>{
   if(!data)return;
   if('quantity' in e.target.dataset){
     const index=+e.target.dataset.quantity;
     quantities.set(index,+e.target.value);
-    render();
-    document.querySelector('[data-quantity="'+index+'"]')?.focus({preventScroll:true});
-  }else render();
+    const calc=e.target.closest('.calc');
+    const template=document.createElement('template');
+    template.innerHTML=calculator(modelsById.get(index));
+    calc.querySelector('b').replaceWith(template.content.querySelector('b'));
+  }else if(e.target.id!=='q')render();
 });
 $('q').oninput=()=>{if(data)render();};
 fetch('data.json',{cache:'no-store'}).then(res=>{
