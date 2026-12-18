@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#103f33"><meta name="referrer" content="no-referrer">
+<title>荷兰超市门店优惠 · Marktmand</title>
+<link rel="icon" href="basket.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+<div class="top"><div class="brand"><img src="basket.svg" width="36" height="36" alt="">Marktmand</div>
+<div class="langs"><button lang="zh" data-lang="0">中文</button><button lang="nl" data-lang="1">NL</button><button lang="en" data-lang="2">EN</button></div></div>
+<div class="hero"><div><h1 id="title"></h1><p id="subtitle"></p></div><div id="weeks"></div></div>
+</div></header>
+<main class="wrap">
+<div id="stamp"></div>
+<nav><div class="tabs"><button id="compare"></button><button id="all"></button></div><span id="counter" aria-live="polite"></span></nav>
+<div class="filters"><select id="date"></select><select id="shop"></select><select id="cat"></select><select id="kind"></select><input id="q" type="search"><button id="reset"></button></div>
+<div class="passes"><label><input id="p3" type="checkbox" checked> AH Bonuskaart</label><label><input id="p2" type="checkbox" checked> Lidl Plus</label><label><input id="p1" type="checkbox" checked> Jumbo Extra’s</label><label><input id="net" type="checkbox"><span id="netLabel"></span></label></div>
+<p id="guide"></p>
+<div id="result"><p>加载中 · Laden · Loading…</p></div>
+<footer><span id="credit"></span> · <a href="https://www.supermarktaanbiedingen.com/aanbiedingen/jumbo">Supermarktaanbiedingen</a> · <a href="https://supermarktkoopjes.nl/aanbiedingen/volgende-week">Supermarktkoopjes</a> · <a href="https://deneelder.nl/">Den Eelder</a><p id="disclaimer"></p></footer>
+</main>
+</body></html>
