@@ -50,7 +50,7 @@ function draw(){
     t('更新于 |Bijgewerkt op |Updated ')+data.updated,
     t('荷兰时间周一、周三 08:00 刷新|Ma en wo om 08.00 uur (NL)|Mon & Wed at 08:00 (NL)'),
     outdated?t('等待新一期更新，请核对有效日期。|Nieuwe editie volgt. Controleer de datums.|New edition pending. Check validity dates.'):'',
-    week===1?local(data.preview):''
+    week===1?local(data.preview):local(data.coverage||'')
   ].filter(Boolean).join(' · ');
   $('compare').textContent=t('跨店比价|Vergelijken|Compare');
   $('all').textContent=t('全部优惠|Alle acties|All deals');
@@ -103,7 +103,7 @@ function calculator({index,g,canRank,eligible}){
   const choices=['kg','L'].includes(g.unit)?[.25,.5,.75,1,1.5,2,2.5,3,4,5]:[1,2,3,4,5,6,8,10,12,16,20];
   const target=quantities.get(index);
   const costs=eligible.map(i=>({shop:i.r.shop,cost:Math.ceil(target/i.q-1e-8)*i.total,amount:Math.ceil(target/i.q-1e-8)*i.q})).sort((a,b)=>a.cost-b.cost);
-  return '<label class="calc">'+t('至少买|Minstens|At least')+
+  return '<label class="calc">'+t('至少买（按整组优惠估算）|Minstens (hele actiecombinaties)|At least (full deal bundles)')+
     ' <select data-quantity="'+index+'"><option value="">'+t('选数量|Kies aantal|Quantity')+'</option>'+
     choices.map(n=>'<option value="'+n+'" '+(n===target?'selected':'')+'>'+fmt(n)+' '+unit(g.unit)+'</option>').join('')+
     '</select><b>'+(target?costs.map(c=>shops()[c.shop]+' '+euros(c.cost)+' ('+fmt(+c.amount.toFixed(3))+' '+unit(g.unit)+')').join(' · '):'')+'</b></label>';
@@ -264,6 +264,10 @@ document.addEventListener('click',e=>{
   }else if('week' in d){
     if(week===+d.week)return;
     week=+d.week; $('date').value='';
+    const [from,to]=span();
+    const available=data.groups.some(g=>new Set(g.items.map(([id])=>data.rows[id])
+      .filter(r=>r.start<=to&&r.end>=from).map(r=>r.shop)).size>1);
+    if(!available) compare=false;
   }else if(b.id==='all'||b.id==='compare')compare=b.id==='compare';
   else if(b.id==='reset'||'clear' in d){reset();if('clear' in d)compare=false;}
   else return;
