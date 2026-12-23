@@ -80,7 +80,10 @@ function link(r,cls){
   return '<a class="'+cls+'" href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" class="photo" src="img/'+encodeURIComponent(r.img)+'" alt="">';
 }
 const small = content => '<small class="sub">'+content+'</small>';
-const valid = r => [passes[r.passId],range(r.start,r.end)].filter(Boolean).join(' · ');
+const valid = r => {
+  const phase=r.end<today?t('已结束|Afgelopen|Ended'):r.start>today?t('即将开始|Binnenkort|Upcoming'):'';
+  return [phase?'<b>'+phase+'</b>':'',passes[r.passId],range(r.start,r.end)].filter(Boolean).join(' · ');
+};
 const rankable = r => r.shop!==5 || $('net').checked;
 const countShops = items => new Set(items.map(i=>i.r.shop)).size;
 function group(g,index,rows) {
@@ -210,7 +213,9 @@ function render(){
   const shop=$('shop').value, cat=$('cat').value, kind=$('kind').value, q=norm($('q').value.trim());
   const rows=new Map(Object.entries(data.rows).filter(([,r])=>r.start<=(day||end)&&r.end>=(day||start)&&(!r.passId||$('p'+r.passId).checked)));
   const matches=r=>(cat===''||r.cat===+cat)&&(shop===''||r.shop===+shop);
-  const models=data.groups.map((g,i)=>group(g,i,rows)).filter(m=>countShops(m.items)>1);
+  // Keep expired items in the weekly archive. Specific dates can replay earlier comparisons.
+  const comparisonRows=day?rows:new Map([...rows].filter(([,r])=>r.end>=today));
+  const models=data.groups.map((g,i)=>group(g,i,comparisonRows)).filter(m=>countShops(m.items)>1);
   modelsById=new Map(models.map(m=>[m.index,m]));
   filterCaption();
   let html='',count=0;
@@ -225,7 +230,7 @@ function render(){
     }
   } else {
     shops().forEach((name,s)=>{
-      const section=[...rows].filter(([,r])=>r.shop===s&&matches(r)&&norm(r.name).includes(q)).sort((a,b)=>a[1].cat-b[1].cat);
+      const section=[...rows].filter(([,r])=>r.shop===s&&matches(r)&&norm(r.name).includes(q)).sort((a,b)=>(a[1].end<today)-(b[1].end<today)||a[1].cat-b[1].cat);
       count+=section.length;
       if(section.length)html+='<h2>'+name+(s===5?t(' · 补充| · Extra| · Supplementary'):'')+'<small>'+section.length+'</small></h2><div class="list">'+section.map(([id,r])=>item(id,r,models)).join('')+'</div>';
     });
@@ -265,7 +270,7 @@ document.addEventListener('click',e=>{
     if(week===+d.week)return;
     week=+d.week; $('date').value='';
     const [from,to]=span();
-    const available=data.groups.some(g=>new Set(g.items.map(([id])=>data.rows[id])
+    const available=data.groups.some(g=>g.kind===0 && new Set(g.items.map(([id])=>data.rows[id])
       .filter(r=>r.start<=to&&r.end>=from).map(r=>r.shop)).size>1);
     if(!available) compare=false;
   }else if(b.id==='all'||b.id==='compare')compare=b.id==='compare';
